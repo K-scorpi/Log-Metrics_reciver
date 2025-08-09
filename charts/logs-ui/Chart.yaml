@@ -1,0 +1,6 @@
+apiVersion: v2
+name: logs-ui
+description: Web interface for viewing logs
+type: application
+version: 0.1.0
+appVersion: "1.0.0" 

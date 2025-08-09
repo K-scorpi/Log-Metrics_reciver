@@ -31,4 +31,10 @@ dependencies:
     repository: file://../fluent-bit
   - name: log-receiver
     version: 0.1.0
-    repository: file://../log-receiver 
+    repository: file://../log-receiver
+  - name: grafana
+    version: 0.1.0
+    repository: file://../grafana
+  - name: logs-ui
+    version: 0.1.0
+    repository: file://../logs-ui 
