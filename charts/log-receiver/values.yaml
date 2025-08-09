@@ -1,0 +1,13 @@
+replicaCount: 1
+image:
+  repository: your-registry/log-receiver
+  tag: "v0.1.0"
+  pullPolicy: IfNotPresent
+service:
+  type: ClusterIP
+  port: 8080
+resources: {}
+env:
+  KAFKA_BROKERS: "kafka:9092"
+  KAFKA_TOPIC: "logs.raw"
+  LOG_LEVEL: "info"

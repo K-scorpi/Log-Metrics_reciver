@@ -1,0 +1,9 @@
+[INPUT]
+    Name tail
+    Path /var/log/containers/*.log
+    Parser docker
+
+[OUTPUT]
+    Name kafka
+    Brokers kafka:9092
+    Topic logs.raw
