@@ -22,6 +22,75 @@ fi
 echo "🔌 Включение аддонов Minikube..."
 minikube addons enable storage-provisioner
 
+# Очистка существующих ресурсов
+echo "🧹 Очистка существующих ресурсов..."
+
+# Сначала очистка по лейблам Helm (более надежно)
+echo "  - Очистка ресурсов по лейблам Helm..."
+kubectl delete all -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete all -l app.kubernetes.io/name --ignore-not-found=true 2>/dev/null || true
+kubectl delete pvc -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete pv -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete configmap -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete secret -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete ingress -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete daemonset -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete job -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+kubectl delete cronjob -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+
+# Удаление всех типов ресурсов по отдельности
+echo "  - Удаление подов..."
+kubectl delete pods --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление сервисов..."
+kubectl delete services --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление деплойментов..."
+kubectl delete deployments --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление ReplicaSets..."
+kubectl delete replicasets --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление StatefulSets..."
+kubectl delete statefulsets --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление DaemonSets..."
+kubectl delete daemonsets --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление Jobs..."
+kubectl delete jobs --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление CronJobs..."
+kubectl delete cronjobs --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление ConfigMaps..."
+kubectl delete configmaps --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление Secrets..."
+kubectl delete secrets --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление Ingress..."
+kubectl delete ingress --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление PVC..."
+kubectl delete pvc --all --ignore-not-found=true 2>/dev/null || true
+
+echo "  - Удаление PV..."
+kubectl delete pv --all --ignore-not-found=true 2>/dev/null || true
+
+# Дополнительная очистка по лейблам
+echo "🧹 Дополнительная очистка по лейблам..."
+kubectl delete all -l app.kubernetes.io/name --ignore-not-found=true 2>/dev/null || true
+kubectl delete all -l app.kubernetes.io/instance=logmetrics-system --ignore-not-found=true 2>/dev/null || true
+
+# Ожидание завершения удаления
+echo "⏳ Ожидание завершения удаления ресурсов..."
+sleep 15
+
+# Принудительное удаление зависших подов
+echo "🧹 Принудительное удаление зависших подов..."
+kubectl delete pods --all --force --grace-period=0 --ignore-not-found=true 2>/dev/null || true
+
 # Настройка Docker environment
 echo "🐳 Настройка Docker environment..."
 eval $(minikube docker-env)
