@@ -1,0 +1,35 @@
+replicaCount: 1
+
+image:
+  repository: docker.elastic.co/elasticsearch/elasticsearch
+  tag: "8.11.0"
+  pullPolicy: IfNotPresent
+
+resources:
+  requests:
+    memory: "1Gi"
+    cpu: "500m"
+  limits:
+    memory: "2Gi"
+    cpu: "1000m"
+
+persistence:
+  enabled: true
+  size: 20Gi
+  storageClass: "standard"
+
+config:
+  clusterName: "elasticsearch"
+  nodeName: "elasticsearch-0"
+  discoveryType: "single-node"
+  xpackSecurityEnabled: false
+  httpPort: 9200
+  transportPort: 9300
+
+env:
+  - name: "discovery.type"
+    value: "single-node"
+  - name: "xpack.security.enabled"
+    value: "false"
+  - name: "ES_JAVA_OPTS"
+    value: "-Xms512m -Xmx512m" 

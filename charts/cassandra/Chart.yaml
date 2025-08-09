@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cassandra
+description: Apache Cassandra for distributed data storage
+type: application
+version: 0.1.0
+appVersion: "4.1" 

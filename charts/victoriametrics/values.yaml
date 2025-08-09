@@ -1,0 +1,29 @@
+replicaCount: 1
+
+image:
+  repository: victoriametrics/victoria-metrics
+  tag: "1.96.0"
+  pullPolicy: IfNotPresent
+
+resources:
+  requests:
+    memory: "512Mi"
+    cpu: "250m"
+  limits:
+    memory: "1Gi"
+    cpu: "500m"
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: "standard"
+
+config:
+  httpPort: 8428
+  maxHourlySeries: 1000000
+  maxDailySeries: 1000000
+  retentionPeriod: "30d"
+
+service:
+  type: ClusterIP
+  port: 8428 

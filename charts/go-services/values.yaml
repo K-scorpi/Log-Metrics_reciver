@@ -1,0 +1,49 @@
+logCollector:
+  replicaCount: 1
+  image:
+    repository: log-collector
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+  
+  service:
+    type: ClusterIP
+    port: 8080
+  
+  env:
+    - name: KAFKA_BROKERS
+      value: "kafka-0.kafka.default.svc.cluster.local:9092"
+    - name: KAFKA_TOPIC
+      value: "logs"
+    - name: PORT
+      value: "8080"
+
+metricsCollector:
+  replicaCount: 1
+  image:
+    repository: metrics-collector
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+  
+  service:
+    type: ClusterIP
+    port: 8081
+  
+  env:
+    - name: PORT
+      value: "8081" 

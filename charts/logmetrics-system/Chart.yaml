@@ -1,0 +1,22 @@
+apiVersion: v2
+name: logmetrics-system
+description: Complete log and metrics processing system
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+dependencies:
+  - name: kafka
+    version: 0.1.0
+    repository: file://../kafka
+  - name: elasticsearch
+    version: 0.1.0
+    repository: file://../elasticsearch
+  - name: victoriametrics
+    version: 0.1.0
+    repository: file://../victoriametrics
+  - name: clickhouse
+    version: 0.1.0
+    repository: file://../clickhouse
+  - name: cassandra
+    version: 0.1.0
+    repository: file://../cassandra 

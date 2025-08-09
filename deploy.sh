@@ -1,0 +1,101 @@
+#!/bin/bash
+
+set -e
+
+echo "🚀 Запуск Log:Metrics системы на Minikube..."
+
+# Проверка зависимостей
+echo "📋 Проверка зависимостей..."
+command -v minikube >/dev/null 2>&1 || { echo "❌ minikube не установлен"; exit 1; }
+command -v helm >/dev/null 2>&1 || { echo "❌ helm не установлен"; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "❌ docker не установлен"; exit 1; }
+
+# Запуск Minikube
+echo "🔧 Запуск Minikube..."
+minikube start --cpus=4 --memory=8192 --disk-size=50g
+
+# Включение аддонов
+echo "🔌 Включение аддонов Minikube..."
+minikube addons enable ingress
+minikube addons enable storage-provisioner
+
+# Настройка Docker environment
+echo "🐳 Настройка Docker environment..."
+eval $(minikube docker-env)
+
+# Сборка Docker образов
+echo "🔨 Сборка Docker образов..."
+
+echo "  - Сборка log-collector..."
+cd go-services/log-collector
+docker build -t log-collector:latest .
+minikube image load log-collector:latest
+
+echo "  - Сборка metrics-collector..."
+cd ../metrics-collector
+docker build -t metrics-collector:latest .
+minikube image load metrics-collector:latest
+
+cd ../..
+
+# Развертывание Helm чартов
+echo "📦 Развертывание Helm чартов..."
+
+cd charts
+
+# Обновление зависимостей
+echo "  - Обновление зависимостей..."
+helm dependency update logmetrics-system
+
+# Развертывание системы
+echo "  - Развертывание системы..."
+helm install logmetrics-system ./logmetrics-system --wait --timeout=10m
+
+cd ..
+
+# Ожидание готовности подов
+echo "⏳ Ожидание готовности подов..."
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=zookeeper --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=kafka --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=elasticsearch --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=victoriametrics --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=clickhouse --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=cassandra --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=log-collector --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=metrics-collector --timeout=300s
+
+# Вывод информации о системе
+echo "✅ Система успешно развернута!"
+echo ""
+echo "📊 Статус подов:"
+kubectl get pods
+
+echo ""
+echo "🌐 Сервисы:"
+kubectl get services
+
+echo ""
+echo "🔗 Доступ к сервисам:"
+echo "  - Log Collector: $(minikube service log-collector-service --url)"
+echo "  - Metrics Collector: $(minikube service metrics-collector-service --url)"
+echo "  - Elasticsearch: $(minikube service elasticsearch --url)"
+echo "  - VictoriaMetrics: $(minikube service victoriametrics --url)"
+echo "  - ClickHouse: $(minikube service clickhouse --url)"
+echo "  - Cassandra: $(minikube service cassandra --url)"
+
+echo ""
+echo "📝 Для тестирования отправьте логи:"
+echo "curl -X POST \$(minikube service log-collector-service --url)/collect \\"
+echo "  -H 'Content-Type: application/json' \\"
+echo "  -d '{\"level\": \"INFO\", \"message\": \"Test log\", \"source\": \"test\"}'"
+
+echo ""
+echo "📊 Для тестирования отправьте метрики:"
+echo "curl -X POST \$(minikube service metrics-collector-service --url)/collect \\"
+echo "  -H 'Content-Type: application/json' \\"
+echo "  -d '{\"name\": \"test_metric\", \"value\": 42, \"type\": \"counter\", \"source\": \"test\"}'"
+
+echo ""
+echo "🛑 Для остановки системы выполните:"
+echo "helm uninstall logmetrics-system"
+echo "minikube stop" 
