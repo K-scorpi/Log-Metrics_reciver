@@ -360,25 +360,3 @@ kubectl top nodes
 # Метрики кластера
 kubectl get --raw /metrics | grep -E "(kubelet|kube_proxy)"
 ```
-
-## 🤝 Вклад в проект
-
-1. Fork репозитория
-2. Создание feature branch
-3. Внесение изменений
-4. Тестирование
-5. Создание Pull Request
-
-## 📄 Лицензия
-
-MIT License - см. файл LICENSE для деталей.
-
-## 🆘 Поддержка
-
-- **Issues**: GitHub Issues
-- **Discussions**: GitHub Discussions
-- **Wiki**: GitHub Wiki
-
----
-
-**Log:Metrics** - современная система для обработки логов и метрик в Kubernetes! 🚀 
