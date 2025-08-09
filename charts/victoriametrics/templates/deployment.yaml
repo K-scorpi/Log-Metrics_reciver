@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "victoriametrics.fullname" . }}
+  labels:
+    {{- include "victoriametrics.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "victoriametrics.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "victoriametrics.selectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.config.httpPort }}
+              protocol: TCP
+          args:
+            - -httpListenAddr=:{{ .Values.config.httpPort }}
+            - -maxHourlySeries={{ .Values.config.maxHourlySeries }}
+            - -maxDailySeries={{ .Values.config.maxDailySeries }}
+            - -retentionPeriod={{ .Values.config.retentionPeriod }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /storage
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "victoriametrics.fullname" . }}-data

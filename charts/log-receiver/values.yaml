@@ -1,13 +1,26 @@
 replicaCount: 1
+
 image:
-  repository: your-registry/log-receiver
-  tag: "v0.1.0"
+  repository: log-receiver
+  tag: "latest"
   pullPolicy: IfNotPresent
+
+resources:
+  requests:
+    memory: "128Mi"
+    cpu: "100m"
+  limits:
+    memory: "256Mi"
+    cpu: "200m"
+
 service:
   type: ClusterIP
   port: 8080
-resources: {}
+
 env:
-  KAFKA_BROKERS: "kafka:9092"
-  KAFKA_TOPIC: "logs.raw"
-  LOG_LEVEL: "info"
+  - name: KAFKA_BROKERS
+    value: "kafka-0.kafka.default.svc.cluster.local:9092"
+  - name: KAFKA_TOPIC
+    value: "logs"
+  - name: PORT
+    value: "8080"

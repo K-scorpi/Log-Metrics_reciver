@@ -36,6 +36,16 @@ cd ../metrics-collector
 docker build -t metrics-collector:latest .
 minikube image load metrics-collector:latest
 
+echo "  - Сборка receiver..."
+cd ../receiver
+docker build -t receiver:latest .
+minikube image load receiver:latest
+
+echo "  - Сборка processor..."
+cd ../processor
+docker build -t processor:latest .
+minikube image load processor:latest
+
 cd ../..
 
 # Развертывание Helm чартов
@@ -63,6 +73,8 @@ kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=clickhouse --ti
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=cassandra --timeout=300s
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=log-collector --timeout=300s
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=metrics-collector --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=receiver --timeout=300s
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=processor --timeout=300s
 
 # Вывод информации о системе
 echo "✅ Система успешно развернута!"
@@ -78,6 +90,8 @@ echo ""
 echo "🔗 Доступ к сервисам:"
 echo "  - Log Collector: $(minikube service log-collector-service --url)"
 echo "  - Metrics Collector: $(minikube service metrics-collector-service --url)"
+echo "  - Receiver: $(minikube service receiver-service --url)"
+echo "  - Processor: $(minikube service processor-service --url)"
 echo "  - Elasticsearch: $(minikube service elasticsearch --url)"
 echo "  - VictoriaMetrics: $(minikube service victoriametrics --url)"
 echo "  - ClickHouse: $(minikube service clickhouse --url)"

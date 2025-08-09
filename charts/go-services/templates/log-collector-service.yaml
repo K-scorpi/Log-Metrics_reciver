@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: log-collector-service
+  labels:
+    {{- include "go-services.labels" . | nindent 4 }}
+    app: log-collector
+spec:
+  type: {{ .Values.logCollector.service.type }}
+  ports:
+    - port: {{ .Values.logCollector.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "go-services.selectorLabels" . | nindent 4 }}
+    app: log-collector

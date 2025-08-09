@@ -1,70 +1,162 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"io/ioutil"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/Shopify/sarama"
+	"github.com/gorilla/mux"
+	"github.com/olivere/elastic/v7"
 )
 
-var (
-	kafkaBrokers = os.Getenv("KAFKA_BROKERS")
-	kafkaTopic   = os.Getenv("KAFKA_TOPIC")
-	producer     sarama.SyncProducer
-)
+type LogEntry struct {
+	Timestamp time.Time         `json:"timestamp"`
+	Level     string            `json:"level"`
+	Message   string            `json:"message"`
+	Source    string            `json:"source"`
+	Labels    map[string]string `json:"labels,omitempty"`
+}
 
-func initProducer() {
-	if kafkaBrokers == "" {
-		kafkaBrokers = "kafka:9092"
-	}
+type LogReceiver struct {
+	consumer sarama.Consumer
+	elastic  *elastic.Client
+	index    string
+}
+
+func NewLogReceiver(brokers []string, elasticURL, index string) (*LogReceiver, error) {
+	// Kafka consumer
 	config := sarama.NewConfig()
-	config.Producer.Return.Successes = true
-	p, err := sarama.NewSyncProducer([]string{kafkaBrokers}, config)
+	config.Consumer.Return.Errors = true
+	
+	consumer, err := sarama.NewConsumer(brokers, config)
 	if err != nil {
-		log.Fatalf("failed to create producer: %v", err)
+		return nil, err
 	}
-	producer = p
+
+	// Elasticsearch client
+	elasticClient, err := elastic.NewClient(
+		elastic.SetURL(elasticURL),
+		elastic.SetSniff(false),
+		elastic.SetHealthcheck(false),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return &LogReceiver{
+		consumer: consumer,
+		elastic:  elasticClient,
+		index:    index,
+	}, nil
 }
 
-type LogEvent struct {
-	Timestamp time.Time `json:"timestamp"`
-	Source    string    `json:"source"`
-	Message   string    `json:"message"`
-	Level     string    `json:"level,omitempty"`
+func (lr *LogReceiver) StartConsuming(topic string) error {
+	partitionConsumer, err := lr.consumer.ConsumePartition(topic, 0, sarama.OffsetNewest)
+	if err != nil {
+		return err
+	}
+
+	go func() {
+		for {
+			select {
+			case msg := <-partitionConsumer.Messages():
+				var logEntry LogEntry
+				if err := json.Unmarshal(msg.Value, &logEntry); err != nil {
+					log.Printf("Failed to unmarshal log entry: %v", err)
+					continue
+				}
+
+				// Save to Elasticsearch
+				if err := lr.saveToElasticsearch(logEntry); err != nil {
+					log.Printf("Failed to save to Elasticsearch: %v", err)
+				} else {
+					log.Printf("Log saved to Elasticsearch: %s", logEntry.Message)
+				}
+
+			case err := <-partitionConsumer.Errors():
+				log.Printf("Kafka consumer error: %v", err)
+			}
+		}
+	}()
+
+	return nil
 }
 
-func handleHTTP(w http.ResponseWriter, r *http.Request) {
-	body, err := ioutil.ReadAll(r.Body)
+func (lr *LogReceiver) saveToElasticsearch(logEntry LogEntry) error {
+	ctx := context.Background()
+	
+	// Create index if not exists
+	exists, err := lr.elastic.IndexExists(lr.index).Do(ctx)
 	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
+		return err
 	}
-	var evt LogEvent
-	if err := json.Unmarshal(body, &evt); err != nil {
-		// если не JSON, завернём в message
-		evt = LogEvent{Timestamp: time.Now().UTC(), Source: r.RemoteAddr, Message: string(body)}
+	
+	if !exists {
+		_, err = lr.elastic.CreateIndex(lr.index).Do(ctx)
+		if err != nil {
+			return err
+		}
 	}
-	b, _ := json.Marshal(evt)
-	msg := &sarama.ProducerMessage{Topic: kafkaTopic, Value: sarama.ByteEncoder(b)}
-	_, _, err = producer.SendMessage(msg)
-	if err != nil {
-		log.Printf("failed to send message: %v", err)
-		http.Error(w, "failed to forward", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusAccepted)
+
+	_, err = lr.elastic.Index().
+		Index(lr.index).
+		BodyJson(logEntry).
+		Do(ctx)
+	
+	return err
+}
+
+func (lr *LogReceiver) HealthCheck(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("OK"))
 }
 
 func main() {
-	initProducer()
-	if kafkaTopic == "" {
-		kafkaTopic = "logs.raw"
+	// Get configuration from environment
+	kafkaBrokers := getEnv("KAFKA_BROKERS", "localhost:9092")
+	kafkaTopic := getEnv("KAFKA_TOPIC", "logs")
+	elasticURL := getEnv("ELASTICSEARCH_URL", "http://localhost:9200")
+	elasticIndex := getEnv("ELASTICSEARCH_INDEX", "logs")
+	port := getEnv("PORT", "8082")
+
+	// Parse Kafka brokers
+	brokers := []string{kafkaBrokers}
+
+	// Initialize log receiver
+	receiver, err := NewLogReceiver(brokers, elasticURL, elasticIndex)
+	if err != nil {
+		log.Fatalf("Failed to create log receiver: %v", err)
 	}
-	http.HandleFunc("/ingest", handleHTTP)
-	log.Println("starting receiver on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	defer receiver.consumer.Close()
+
+	// Start consuming from Kafka
+	if err := receiver.StartConsuming(kafkaTopic); err != nil {
+		log.Fatalf("Failed to start consuming: %v", err)
+	}
+
+	// Setup router
+	router := mux.NewRouter()
+	router.HandleFunc("/health", receiver.HealthCheck).Methods("GET")
+
+	// Start server
+	log.Printf("Log receiver starting on port %s", port)
+	log.Printf("Kafka brokers: %v", brokers)
+	log.Printf("Kafka topic: %s", kafkaTopic)
+	log.Printf("Elasticsearch URL: %s", elasticURL)
+	log.Printf("Elasticsearch index: %s", elasticIndex)
+
+	if err := http.ListenAndServe(":"+port, router); err != nil {
+		log.Fatalf("Failed to start server: %v", err)
+	}
+}
+
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
 }

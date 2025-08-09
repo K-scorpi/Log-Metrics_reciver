@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cassandra.fullname" . }}
+  labels:
+    {{- include "cassandra.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cassandra.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cassandra.selectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: cql
+              containerPort: 9042
+              protocol: TCP
+            - name: jmx
+              containerPort: 7199
+              protocol: TCP
+          env:
+            - name: CASSANDRA_CLUSTER_NAME
+              value: {{ .Values.config.clusterName }}
+            - name: CASSANDRA_DC
+              value: {{ .Values.config.datacenter }}
+            - name: CASSANDRA_RACK
+              value: {{ .Values.config.rack }}
+            - name: CASSANDRA_SEEDS
+              value: {{ .Values.config.seeds }}
+            - name: CASSANDRA_LISTEN_ADDRESS
+              value: {{ .Values.config.listenAddress }}
+            - name: CASSANDRA_RPC_ADDRESS
+              value: {{ .Values.config.rpcAddress }}
+            - name: CASSANDRA_ENDPOINT_SNITCH
+              value: {{ .Values.config.endpointSnitch }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/cassandra
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "cassandra.fullname" . }}-data

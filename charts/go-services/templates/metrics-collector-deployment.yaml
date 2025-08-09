@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "go-services.fullname" . }}-metrics-collector
+  labels:
+    {{- include "go-services.labels" . | nindent 4 }}
+    app: metrics-collector
+spec:
+  replicas: {{ .Values.metricsCollector.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "go-services.selectorLabels" . | nindent 6 }}
+      app: metrics-collector
+  template:
+    metadata:
+      labels:
+        {{- include "go-services.selectorLabels" . | nindent 8 }}
+        app: metrics-collector
+    spec:
+      containers:
+        - name: metrics-collector
+          image: "{{ .Values.metricsCollector.image.repository }}:{{ .Values.metricsCollector.image.tag }}"
+          imagePullPolicy: {{ .Values.metricsCollector.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.metricsCollector.service.port }}
+              protocol: TCP
+          env:
+            {{- range .Values.metricsCollector.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.metricsCollector.resources | nindent 12 }}

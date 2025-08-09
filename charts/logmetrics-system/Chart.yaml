@@ -5,6 +5,9 @@ type: application
 version: 0.1.0
 appVersion: "1.0.0"
 dependencies:
+  - name: zookeeper
+    version: 0.1.0
+    repository: file://../zookeeper
   - name: kafka
     version: 0.1.0
     repository: file://../kafka
@@ -19,4 +22,13 @@ dependencies:
     repository: file://../clickhouse
   - name: cassandra
     version: 0.1.0
-    repository: file://../cassandra 
+    repository: file://../cassandra
+  - name: go-services
+    version: 0.1.0
+    repository: file://../go-services
+  - name: fluent-bit
+    version: 0.1.0
+    repository: file://../fluent-bit
+  - name: log-receiver
+    version: 0.1.0
+    repository: file://../log-receiver 

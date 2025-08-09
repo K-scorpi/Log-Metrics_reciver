@@ -1,58 +1,88 @@
 #!/bin/bash
 
-# Создание недостающих файлов для Helm чартов
+set -e
 
-echo "Создание недостающих файлов для Helm чартов..."
+echo "🔧 Создание недостающих файлов для Log:Metrics системы..."
 
-# VictoriaMetrics
-cat > charts/victoriametrics/templates/deployment.yaml << 'EOF'
+# Создание go.sum файлов
+echo "📦 Создание go.sum файлов..."
+
+cd go-services/log-collector
+go mod tidy
+cd ../metrics-collector
+go mod tidy
+cd ../receiver
+go mod tidy
+cd ../processor
+go mod tidy
+cd ../..
+
+# Создание недостающих директорий
+echo "📁 Создание недостающих директорий..."
+mkdir -p charts/fluent-bit/templates
+mkdir -p charts/log-receiver/templates
+
+# Создание шаблонов для fluent-bit
+echo "📝 Создание шаблонов для fluent-bit..."
+cat > charts/fluent-bit/templates/daemonset.yaml << 'EOF'
 apiVersion: apps/v1
-kind: Deployment
+kind: DaemonSet
 metadata:
-  name: {{ include "victoriametrics.fullname" . }}
+  name: {{ include "fluent-bit.fullname" . }}
   labels:
-    {{- include "victoriametrics.labels" . | nindent 4 }}
+    {{- include "fluent-bit.labels" . | nindent 4 }}
 spec:
-  replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "victoriametrics.selectorLabels" . | nindent 6 }}
+      {{- include "fluent-bit.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "victoriametrics.selectorLabels" . | nindent 8 }}
+        {{- include "fluent-bit.selectorLabels" . | nindent 8 }}
     spec:
+      serviceAccountName: {{ include "fluent-bit.fullname" . }}
       containers:
-        - name: {{ .Chart.Name }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          ports:
-            - name: http
-              containerPort: {{ .Values.config.httpPort }}
-              protocol: TCP
-          args:
-            - -httpListenAddr=:{{ .Values.config.httpPort }}
-            - -maxHourlySeries={{ .Values.config.maxHourlySeries }}
-            - -maxDailySeries={{ .Values.config.maxDailySeries }}
-            - -retentionPeriod={{ .Values.config.retentionPeriod }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          volumeMounts:
-            - name: data
-              mountPath: /storage
+      - name: fluent-bit
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: {{ .Values.service.port }}
+          protocol: TCP
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+        - name: varlibdockercontainers
+          mountPath: /var/lib/docker/containers
+          readOnly: true
+        - name: fluentbitconfig
+          mountPath: /fluent-bit/etc/
       volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: {{ include "victoriametrics.fullname" . }}-data
-EOF
-
-cat > charts/victoriametrics/templates/service.yaml << 'EOF'
+      - name: varlog
+        hostPath:
+          path: /var/log
+      - name: varlibdockercontainers
+        hostPath:
+          path: /var/lib/docker/containers
+      - name: fluentbitconfig
+        configMap:
+          name: {{ include "fluent-bit.fullname" . }}-config
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "fluent-bit.fullname" . }}
+  labels:
+    {{- include "fluent-bit.labels" . | nindent 4 }}
+---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "victoriametrics.fullname" . }}
+  name: {{ include "fluent-bit.fullname" . }}
   labels:
-    {{- include "victoriametrics.labels" . | nindent 4 }}
+    {{- include "fluent-bit.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
   ports:
@@ -61,38 +91,31 @@ spec:
       protocol: TCP
       name: http
   selector:
-    {{- include "victoriametrics.selectorLabels" . | nindent 4 }}
-EOF
-
-cat > charts/victoriametrics/templates/pvc.yaml << 'EOF'
+    {{- include "fluent-bit.selectorLabels" . | nindent 4 }}
+---
 apiVersion: v1
-kind: PersistentVolumeClaim
+kind: ConfigMap
 metadata:
-  name: {{ include "victoriametrics.fullname" . }}-data
+  name: {{ include "fluent-bit.fullname" . }}-config
   labels:
-    {{- include "victoriametrics.labels" . | nindent 4 }}
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: {{ .Values.persistence.size }}
-  storageClassName: {{ .Values.persistence.storageClass }}
+    {{- include "fluent-bit.labels" . | nindent 4 }}
+data:
+  fluent-bit.conf: |
+{{ .Values.config.fluentBit | nindent 4 }}
 EOF
 
-# ClickHouse
-cat > charts/clickhouse/templates/_helpers.tpl << 'EOF'
+cat > charts/fluent-bit/templates/_helpers.tpl << 'EOF'
 {{/*
 Expand the name of the chart.
 */}}
-{{- define "clickhouse.name" -}}
+{{- define "fluent-bit.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Create a default fully qualified app name.
 */}}
-{{- define "clickhouse.fullname" -}}
+{{- define "fluent-bit.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -106,11 +129,18 @@ Create a default fully qualified app name.
 {{- end }}
 
 {{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "fluent-bit.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
 Common labels
 */}}
-{{- define "clickhouse.labels" -}}
-helm.sh/chart: {{ include "clickhouse.chart" . }}
-{{ include "clickhouse.selectorLabels" . }}
+{{- define "fluent-bit.labels" -}}
+helm.sh/chart: {{ include "fluent-bit.chart" . }}
+{{ include "fluent-bit.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -120,35 +150,30 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "clickhouse.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "clickhouse.name" . }}
+{{- define "fluent-bit.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "fluent-bit.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end }}
-
-{{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "clickhouse.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 EOF
 
-cat > charts/clickhouse/templates/deployment.yaml << 'EOF'
+# Создание шаблонов для log-receiver
+echo "📝 Создание шаблонов для log-receiver..."
+cat > charts/log-receiver/templates/deployment.yaml << 'EOF'
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "clickhouse.fullname" . }}
+  name: {{ include "log-receiver.fullname" . }}
   labels:
-    {{- include "clickhouse.labels" . | nindent 4 }}
+    {{- include "log-receiver.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "clickhouse.selectorLabels" . | nindent 6 }}
+      {{- include "log-receiver.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "clickhouse.selectorLabels" . | nindent 8 }}
+        {{- include "log-receiver.selectorLabels" . | nindent 8 }}
     spec:
       containers:
         - name: {{ .Chart.Name }}
@@ -156,80 +181,50 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: {{ .Values.config.httpPort }}
-              protocol: TCP
-            - name: tcp
-              containerPort: {{ .Values.config.tcpPort }}
+              containerPort: {{ .Values.service.port }}
               protocol: TCP
           env:
-            - name: CLICKHOUSE_USER
-              value: {{ .Values.config.user }}
-            - name: CLICKHOUSE_PASSWORD
-              value: {{ .Values.config.password }}
-            - name: CLICKHOUSE_DB
-              value: default
+            {{- toYaml .Values.env | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/clickhouse
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: {{ include "clickhouse.fullname" . }}-data
-EOF
-
-cat > charts/clickhouse/templates/service.yaml << 'EOF'
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "clickhouse.fullname" . }}
+  name: {{ include "log-receiver.fullname" . }}
   labels:
-    {{- include "clickhouse.labels" . | nindent 4 }}
+    {{- include "log-receiver.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
   ports:
-    - port: {{ .Values.service.httpPort }}
+    - port: {{ .Values.service.port }}
       targetPort: http
       protocol: TCP
       name: http
-    - port: {{ .Values.service.tcpPort }}
-      targetPort: tcp
-      protocol: TCP
-      name: tcp
   selector:
-    {{- include "clickhouse.selectorLabels" . | nindent 4 }}
+    {{- include "log-receiver.selectorLabels" . | nindent 4 }}
 EOF
 
-cat > charts/clickhouse/templates/pvc.yaml << 'EOF'
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "clickhouse.fullname" . }}-data
-  labels:
-    {{- include "clickhouse.labels" . | nindent 4 }}
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: {{ .Values.persistence.size }}
-  storageClassName: {{ .Values.persistence.storageClass }}
-EOF
-
-# Cassandra
-cat > charts/cassandra/templates/_helpers.tpl << 'EOF'
+cat > charts/log-receiver/templates/_helpers.tpl << 'EOF'
 {{/*
 Expand the name of the chart.
 */}}
-{{- define "cassandra.name" -}}
+{{- define "log-receiver.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Create a default fully qualified app name.
 */}}
-{{- define "cassandra.fullname" -}}
+{{- define "log-receiver.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -243,11 +238,18 @@ Create a default fully qualified app name.
 {{- end }}
 
 {{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "log-receiver.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
 Common labels
 */}}
-{{- define "cassandra.labels" -}}
-helm.sh/chart: {{ include "cassandra.chart" . }}
-{{ include "cassandra.selectorLabels" . }}
+{{- define "log-receiver.labels" -}}
+helm.sh/chart: {{ include "log-receiver.chart" . }}
+{{ include "log-receiver.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -257,309 +259,20 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "cassandra.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "cassandra.name" . }}
+{{- define "log-receiver.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "log-receiver.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
-
-{{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "cassandra.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-{{- end }}
 EOF
 
-cat > charts/cassandra/templates/deployment.yaml << 'EOF'
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ include "cassandra.fullname" . }}
-  labels:
-    {{- include "cassandra.labels" . | nindent 4 }}
-spec:
-  replicas: {{ .Values.replicaCount }}
-  selector:
-    matchLabels:
-      {{- include "cassandra.selectorLabels" . | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "cassandra.selectorLabels" . | nindent 8 }}
-    spec:
-      containers:
-        - name: {{ .Chart.Name }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          ports:
-            - name: cql
-              containerPort: 9042
-              protocol: TCP
-            - name: jmx
-              containerPort: 7199
-              protocol: TCP
-          env:
-            - name: CASSANDRA_CLUSTER_NAME
-              value: {{ .Values.config.clusterName }}
-            - name: CASSANDRA_DC
-              value: {{ .Values.config.datacenter }}
-            - name: CASSANDRA_RACK
-              value: {{ .Values.config.rack }}
-            - name: CASSANDRA_SEEDS
-              value: {{ .Values.config.seeds }}
-            - name: CASSANDRA_LISTEN_ADDRESS
-              value: {{ .Values.config.listenAddress }}
-            - name: CASSANDRA_RPC_ADDRESS
-              value: {{ .Values.config.rpcAddress }}
-            - name: CASSANDRA_ENDPOINT_SNITCH
-              value: {{ .Values.config.endpointSnitch }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/cassandra
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: {{ include "cassandra.fullname" . }}-data
-EOF
-
-cat > charts/cassandra/templates/service.yaml << 'EOF'
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "cassandra.fullname" . }}
-  labels:
-    {{- include "cassandra.labels" . | nindent 4 }}
-spec:
-  type: {{ .Values.service.type }}
-  ports:
-    {{- range .Values.service.ports }}
-    - port: {{ .port }}
-      targetPort: {{ .name }}
-      protocol: TCP
-      name: {{ .name }}
-    {{- end }}
-  selector:
-    {{- include "cassandra.selectorLabels" . | nindent 4 }}
-EOF
-
-cat > charts/cassandra/templates/pvc.yaml << 'EOF'
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "cassandra.fullname" . }}-data
-  labels:
-    {{- include "cassandra.labels" . | nindent 4 }}
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: {{ .Values.persistence.size }}
-  storageClassName: {{ .Values.persistence.storageClass }}
-EOF
-
-# Kafka service
-cat > charts/kafka/templates/service.yaml << 'EOF'
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "kafka.fullname" . }}
-  labels:
-    {{- include "kafka.labels" . | nindent 4 }}
-spec:
-  type: ClusterIP
-  ports:
-    - port: 9092
-      targetPort: kafka
-      protocol: TCP
-      name: kafka
-  selector:
-    {{- include "kafka.selectorLabels" . | nindent 4 }}
-EOF
-
-cat > charts/kafka/templates/pvc.yaml << 'EOF'
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "kafka.fullname" . }}-data
-  labels:
-    {{- include "kafka.labels" . | nindent 4 }}
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: {{ .Values.kafka.persistence.size }}
-  storageClassName: {{ .Values.kafka.persistence.storageClass }}
-EOF
-
-# Go services templates
-cat > charts/go-services/templates/_helpers.tpl << 'EOF'
-{{/*
-Expand the name of the chart.
-*/}}
-{{- define "go-services.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{/*
-Create a default fully qualified app name.
-*/}}
-{{- define "go-services.fullname" -}}
-{{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- $name := default .Chart.Name .Values.nameOverride }}
-{{- if contains $name .Release.Name }}
-{{- .Release.Name | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
-{{- end }}
-{{- end }}
-{{- end }}
-
-{{/*
-Common labels
-*/}}
-{{- define "go-services.labels" -}}
-helm.sh/chart: {{ include "go-services.chart" . }}
-{{ include "go-services.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
-{{- end }}
-
-{{/*
-Selector labels
-*/}}
-{{- define "go-services.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "go-services.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end }}
-
-{{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "go-services.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-{{- end }}
-EOF
-
-cat > charts/go-services/templates/log-collector-deployment.yaml << 'EOF'
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ include "go-services.fullname" . }}-log-collector
-  labels:
-    {{- include "go-services.labels" . | nindent 4 }}
-    app: log-collector
-spec:
-  replicas: {{ .Values.logCollector.replicaCount }}
-  selector:
-    matchLabels:
-      {{- include "go-services.selectorLabels" . | nindent 6 }}
-      app: log-collector
-  template:
-    metadata:
-      labels:
-        {{- include "go-services.selectorLabels" . | nindent 8 }}
-        app: log-collector
-    spec:
-      containers:
-        - name: log-collector
-          image: "{{ .Values.logCollector.image.repository }}:{{ .Values.logCollector.image.tag }}"
-          imagePullPolicy: {{ .Values.logCollector.image.pullPolicy }}
-          ports:
-            - name: http
-              containerPort: {{ .Values.logCollector.service.port }}
-              protocol: TCP
-          env:
-            {{- range .Values.logCollector.env }}
-            - name: {{ .name }}
-              value: {{ .value | quote }}
-            {{- end }}
-          resources:
-            {{- toYaml .Values.logCollector.resources | nindent 12 }}
-EOF
-
-cat > charts/go-services/templates/log-collector-service.yaml << 'EOF'
-apiVersion: v1
-kind: Service
-metadata:
-  name: log-collector-service
-  labels:
-    {{- include "go-services.labels" . | nindent 4 }}
-    app: log-collector
-spec:
-  type: {{ .Values.logCollector.service.type }}
-  ports:
-    - port: {{ .Values.logCollector.service.port }}
-      targetPort: http
-      protocol: TCP
-      name: http
-  selector:
-    {{- include "go-services.selectorLabels" . | nindent 4 }}
-    app: log-collector
-EOF
-
-cat > charts/go-services/templates/metrics-collector-deployment.yaml << 'EOF'
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ include "go-services.fullname" . }}-metrics-collector
-  labels:
-    {{- include "go-services.labels" . | nindent 4 }}
-    app: metrics-collector
-spec:
-  replicas: {{ .Values.metricsCollector.replicaCount }}
-  selector:
-    matchLabels:
-      {{- include "go-services.selectorLabels" . | nindent 6 }}
-      app: metrics-collector
-  template:
-    metadata:
-      labels:
-        {{- include "go-services.selectorLabels" . | nindent 8 }}
-        app: metrics-collector
-    spec:
-      containers:
-        - name: metrics-collector
-          image: "{{ .Values.metricsCollector.image.repository }}:{{ .Values.metricsCollector.image.tag }}"
-          imagePullPolicy: {{ .Values.metricsCollector.image.pullPolicy }}
-          ports:
-            - name: http
-              containerPort: {{ .Values.metricsCollector.service.port }}
-              protocol: TCP
-          env:
-            {{- range .Values.metricsCollector.env }}
-            - name: {{ .name }}
-              value: {{ .value | quote }}
-            {{- end }}
-          resources:
-            {{- toYaml .Values.metricsCollector.resources | nindent 12 }}
-EOF
-
-cat > charts/go-services/templates/metrics-collector-service.yaml << 'EOF'
-apiVersion: v1
-kind: Service
-metadata:
-  name: metrics-collector-service
-  labels:
-    {{- include "go-services.labels" . | nindent 4 }}
-    app: metrics-collector
-spec:
-  type: {{ .Values.metricsCollector.service.type }}
-  ports:
-    - port: {{ .Values.metricsCollector.service.port }}
-      targetPort: http
-      protocol: TCP
-      name: http
-  selector:
-    {{- include "go-services.selectorLabels" . | nindent 4 }}
-    app: metrics-collector
-EOF
-
-echo "Все недостающие файлы созданы!" 
+echo "✅ Все недостающие файлы созданы!"
+echo ""
+echo "📋 Следующие шаги:"
+echo "1. Запустите: ./deploy.sh"
+echo "2. Или выполните пошагово:"
+echo "   - minikube start --cpus=4 --memory=8192 --disk-size=50g"
+echo "   - minikube addons enable ingress"
+echo "   - minikube addons enable storage-provisioner"
+echo "   - eval \$(minikube docker-env)"
+echo "   - cd charts && helm dependency update logmetrics-system"
+echo "   - helm install logmetrics-system ./logmetrics-system" 

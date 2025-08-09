@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "go-services.fullname" . }}-log-collector
+  labels:
+    {{- include "go-services.labels" . | nindent 4 }}
+    app: log-collector
+spec:
+  replicas: {{ .Values.logCollector.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "go-services.selectorLabels" . | nindent 6 }}
+      app: log-collector
+  template:
+    metadata:
+      labels:
+        {{- include "go-services.selectorLabels" . | nindent 8 }}
+        app: log-collector
+    spec:
+      containers:
+        - name: log-collector
+          image: "{{ .Values.logCollector.image.repository }}:{{ .Values.logCollector.image.tag }}"
+          imagePullPolicy: {{ .Values.logCollector.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.logCollector.service.port }}
+              protocol: TCP
+          env:
+            {{- range .Values.logCollector.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.logCollector.resources | nindent 12 }}
