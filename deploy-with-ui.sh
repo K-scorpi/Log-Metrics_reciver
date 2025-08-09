@@ -32,39 +32,36 @@ echo "🔨 Сборка Docker образов..."
 echo "  - Сборка log-collector..."
 cd go-services/log-collector
 docker build -t log-collector:latest .
-minikube image load log-collector:latest
-
-echo "  - Сборка metrics-collector..."
-cd ../metrics-collector
-docker build -t metrics-collector:latest .
-minikube image load metrics-collector:latest
-
-echo "  - Сборка receiver..."
-cd ../receiver
-docker build -t receiver:latest .
-minikube image load receiver:latest
-
-echo "  - Сборка processor..."
-cd ../processor
-docker build -t processor:latest .
-minikube image load processor:latest
-
+docker save log-collector:latest | (eval $(minikube docker-env) && docker load)
 cd ../..
 
-# Развертывание Helm чартов
-echo "📦 Развертывание Helm чартов..."
+echo "  - Сборка metrics-collector..."
+cd go-services/metrics-collector
+docker build -t metrics-collector:latest .
+docker save metrics-collector:latest | (eval $(minikube docker-env) && docker load)
+cd ../..
 
-cd charts
+echo "  - Сборка receiver..."
+cd go-services/receiver
+docker build -t receiver:latest .
+docker save receiver:latest | (eval $(minikube docker-env) && docker load)
+cd ../..
 
-# Обновление зависимостей
-echo "  - Обновление зависимостей..."
-helm dependency update logmetrics-system
+echo "  - Сборка processor..."
+cd go-services/processor
+docker build -t processor:latest .
+docker save processor:latest | (eval $(minikube docker-env) && docker load)
+cd ../..
 
-# Развертывание системы
-echo "  - Развертывание системы..."
-helm install logmetrics-system ./logmetrics-system --wait --timeout=15m
-
-cd ..
+# Проверка существующего релиза
+echo "📋 Проверка существующих релизов..."
+if helm list | grep -q "logmetrics-system"; then
+    echo "🔄 Обновление существующего релиза..."
+    helm upgrade logmetrics-system ./charts/logmetrics-system --wait --timeout=15m
+else
+    echo "🆕 Установка нового релиза..."
+    helm install logmetrics-system ./charts/logmetrics-system --wait --timeout=15m
+fi
 
 # Ожидание готовности подов
 echo "⏳ Ожидание готовности подов..."

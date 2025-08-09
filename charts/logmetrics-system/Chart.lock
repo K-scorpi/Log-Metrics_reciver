@@ -1,0 +1,36 @@
+dependencies:
+- name: zookeeper
+  repository: file://../zookeeper
+  version: 0.1.0
+- name: kafka
+  repository: file://../kafka
+  version: 0.1.0
+- name: elasticsearch
+  repository: file://../elasticsearch
+  version: 0.1.0
+- name: victoriametrics
+  repository: file://../victoriametrics
+  version: 0.1.0
+- name: clickhouse
+  repository: file://../clickhouse
+  version: 0.1.0
+- name: cassandra
+  repository: file://../cassandra
+  version: 0.1.0
+- name: go-services
+  repository: file://../go-services
+  version: 0.1.0
+- name: fluent-bit
+  repository: file://../fluent-bit
+  version: 0.1.0
+- name: log-receiver
+  repository: file://../log-receiver
+  version: 0.1.0
+- name: grafana
+  repository: file://../grafana
+  version: 0.1.0
+- name: logs-ui
+  repository: file://../logs-ui
+  version: 0.1.0
+digest: sha256:4bcc90ddf9eab5eedf9f95f76227c428f872d9e9b18821cfc609c41086c5e082
+generated: "2025-08-09T17:04:54.936992+05:00"

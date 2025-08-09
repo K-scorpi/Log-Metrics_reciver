@@ -19,11 +19,20 @@ kafka:
     storageClass: "standard"
   
   config:
-    auto.create.topics.enable: true
-    log.retention.hours: 168
-    log.segment.bytes: 1073741824
-    num.partitions: 3
-    default.replication.factor: 1
+    auto:
+      create:
+        topics:
+          enable: true
+    log:
+      retention:
+        hours: 168
+      segment:
+        bytes: 1073741824
+    num:
+      partitions: 3
+    default:
+      replication:
+        factor: 1
 
 zookeeper:
   replicaCount: 1

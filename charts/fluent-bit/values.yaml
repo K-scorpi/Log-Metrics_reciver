@@ -2,20 +2,20 @@ replicaCount: 1
 
 image:
   repository: fluent/fluent-bit
-  tag: "2.1.0"
+  tag: "2.1"
   pullPolicy: IfNotPresent
-
-resources:
-  requests:
-    memory: "64Mi"
-    cpu: "50m"
-  limits:
-    memory: "128Mi"
-    cpu: "100m"
 
 service:
   type: ClusterIP
   port: 2020
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
 
 config:
   # Fluent Bit configuration
